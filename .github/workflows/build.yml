@@ -117,6 +117,19 @@ jobs:
             "$HOME/.cargo" \
             "$HOME/.gradle" \
             "$HOME/.m2" 2>/dev/null || true
+          # Large-game builds need the whole volume: drop simulator runtimes and
+          # devices, Xcode caches, and any Xcode other than the selected one.
+          sudo rm -rf /Library/Developer/CoreSimulator/Profiles/Runtimes/* 2>/dev/null || true
+          sudo rm -rf /Library/Developer/CoreSimulator/Volumes/* 2>/dev/null || true
+          rm -rf "$HOME/Library/Developer/CoreSimulator/Devices"/* 2>/dev/null || true
+          rm -rf "$HOME/Library/Developer/Xcode/DerivedData"/* "$HOME/Library/Developer/Xcode/Archives"/* 2>/dev/null || true
+          rm -rf "$HOME/Library/Caches"/* 2>/dev/null || true
+          if [[ -d /Applications/Xcode_27.1.app ]]; then
+            for app in /Applications/Xcode*.app; do
+              [[ "$app" == /Applications/Xcode_27.1.app ]] && continue
+              sudo rm -rf "$app" 2>/dev/null || true
+            done
+          fi
           echo "=== Disk space after cleanup ==="
           df -h /
           FREE_KB="$(df -Pk "$RUNNER_TEMP" | awk 'NR==2 {print $4}')"
