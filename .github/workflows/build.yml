@@ -3345,6 +3345,7 @@ jobs:
 
       - name: Extract and stage separate RomFS
         if: inputs.build_mode != 'Survey Only (Fast 2-min compatibility check)' && startsWith(inputs.romfs_mode, 'separate')
+        continue-on-error: true
         env:
           ROMFS_MODE_INPUT: ${{ inputs.romfs_mode }}
           LANG_INPUT: ${{ inputs.language }}
@@ -3503,6 +3504,7 @@ jobs:
       - name: Upload separate RomFS image
         id: romfs_artifact
         if: inputs.build_mode != 'Survey Only (Fast 2-min compatibility check)' && startsWith(inputs.romfs_mode, 'separate')
+        continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: NxNative-RomFS-${{ env.DETECTED_TITLE_ID }}
@@ -3513,6 +3515,7 @@ jobs:
 
       - name: Report separate RomFS download
         if: inputs.build_mode != 'Survey Only (Fast 2-min compatibility check)' && startsWith(inputs.romfs_mode, 'separate')
+        continue-on-error: true
         env:
           ARTIFACT_URL: ${{ steps.romfs_artifact.outputs.artifact-url }}
         shell: bash
@@ -3722,7 +3725,7 @@ jobs:
             BUILD_ARGS+=(--show-fps)
           fi
 
-          if [[ "$ROMFS_MODE_INPUT" == separate* ]]; then
+          if [[ "$ROMFS_MODE_INPUT" == separate* && -f "$RUNNER_TEMP/nxnative-romfs-handoff.json" ]]; then
             NX_ROMFS_PHASE=resume python scripts/build_ipa_from_nsp.py "${BUILD_ARGS[@]}"
           else
             python scripts/build_ipa_from_nsp.py "${BUILD_ARGS[@]}"
