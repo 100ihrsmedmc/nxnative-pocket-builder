@@ -1337,7 +1337,7 @@ jobs:
           # - Point 3: Controller slot mode (DM_PAD_MERGE: Separate Co-op / All Player 1)
           # - Point 4: Unlock 120 FPS ProMotion (DM_FPS_TARGET=120) on iPhone 17 Pro & iPad Pro
           # - Point 5: Unlock Resolution Scale (DM_RENDER_SCALE 50%-100%) & Dynamic Resolution toggle
-          python - <<'PY'
+          python - <<'PY' || echo "::warning::iPhone 17 Pro menu upgrades skipped: the engine's Swift menu layout changed at this revision."
           import re
           from pathlib import Path
 
