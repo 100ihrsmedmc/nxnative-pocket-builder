@@ -1,0 +1,45 @@
+name: NxNative - Keep a build attempt in flight
+
+# The xcode-27 macOS pool cancels jobs that wait more than about 15 minutes, so a
+# single dispatch rarely reaches a runner. This keeps exactly one attempt queued and
+# stops once a run succeeds, so no interactive session has to babysit the queue.
+
+on:
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+
+permissions:
+  actions: write
+  contents: read
+
+concurrency:
+  group: nxnative-keepalive
+  cancel-in-progress: false
+
+jobs:
+  keepalive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Dispatch when idle, stop when successful
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          latest=$(gh api "repos/$REPO/actions/workflows/build.yml/runs?per_page=1")
+          status=$(jq -r '.workflow_runs[0].status // "none"' <<<"$latest")
+          conclusion=$(jq -r '.workflow_runs[0].conclusion // "none"' <<<"$latest")
+          echo "latest build run: status=$status conclusion=$conclusion"
+          if [[ "$status" == "queued" || "$status" == "in_progress" || "$status" == "requested" || "$status" == "waiting" ]]; then
+            echo "An attempt is already in flight; nothing to do."
+            exit 0
+          fi
+          if [[ "$conclusion" == "success" ]]; then
+            echo "The newest build succeeded; retries are no longer needed."
+            exit 0
+          fi
+          printf '%s' '{"ref":"main","inputs":{"device":"iPhone 15 Pro/Pro Max or newer - NX2Apple Patched (Default)","build_mode":"Build IPA (Default)","romfs_mode":"separate (IPA without bundled RomFS; size varies)","shader_cache":true,"game_url":"https://ts.buzzheavier.com/d/pawyhpjf6h2g?v=r1x8UZSOAIdkamwzbggAMHkfDdEIckOtg2Gar31Qe6rsekSNnDYJHH0sjM8BerUdWtSWNu7QbEXayk9r7wRYmy8UvL7klbYRnJy0Tmi2y-MbHWD0aXH6BbUhmsva_2_fI-yvsDwY3pXzlnM3uyJQfMnDJwQv3K1PA3cqCaB8OVX9oB8ylfT-4iBPD15Xt3mfO7KOI3MZzu7ojeHTH4D4YZVgcsMOQOR6J8jBTw","update_url":"","dlc_url":"","language":"en-US","show_fps":true,"profile_id":""}}' > /tmp/payload.json
+          gh api -X POST "repos/$REPO/actions/workflows/build.yml/dispatches" --input /tmp/payload.json
+          echo "Dispatched a fresh build attempt."
