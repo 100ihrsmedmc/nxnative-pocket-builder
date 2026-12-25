@@ -3725,10 +3725,24 @@ jobs:
             BUILD_ARGS+=(--show-fps)
           fi
 
-          if [[ "$ROMFS_MODE_INPUT" == separate* && -f "$RUNNER_TEMP/nxnative-romfs-handoff.json" ]]; then
-            NX_ROMFS_PHASE=resume python scripts/build_ipa_from_nsp.py "${BUILD_ARGS[@]}"
-          else
+          # The handoff hook is injected into the engine script by the RomFS staging
+          # step; when that step was refused, rebuild from the pristine script so a
+          # half-installed hook can never block the slim IPA.
+          build_ipa() {
             python scripts/build_ipa_from_nsp.py "${BUILD_ARGS[@]}"
+          }
+          if [[ "$ROMFS_MODE_INPUT" == separate* && -f "$RUNNER_TEMP/nxnative-romfs-handoff.json" ]]; then
+            NX_ROMFS_PHASE=resume python scripts/build_ipa_from_nsp.py "${BUILD_ARGS[@]}" || {
+              echo "::warning::Resume against the staged RomFS failed; rebuilding from the pristine engine script."
+              git checkout -- scripts/build_ipa_from_nsp.py
+              build_ipa
+            }
+          else
+            build_ipa || {
+              echo "::warning::Build failed with the injected handoff hook; retrying from the pristine engine script."
+              git checkout -- scripts/build_ipa_from_nsp.py
+              build_ipa
+            }
           fi
 
           if [[ ! -s "$OUTPUT" ]]; then
