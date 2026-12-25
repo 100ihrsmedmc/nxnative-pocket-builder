@@ -199,7 +199,7 @@ jobs:
             exit 0
           fi
           if grep -q "REPREP" dm/host/hle_fs.c; then echo "fs ReadFile retry fix (v2) already applied"; exit 0; fi
-          python3 - dm/host/hle_fs.c <<'PYTHON'
+          if ! python3 - dm/host/hle_fs.c <<'PYTHON'
           #!/usr/bin/env python3
           """Make fs ReadFile survive guest pages the graphics layer re-protects mid-read.
 
@@ -378,8 +378,12 @@ jobs:
           if __name__ == "__main__":
               raise SystemExit(main(sys.argv))
           PYTHON
-          grep -q "REPREP" dm/host/hle_fs.c
-          echo "fs ReadFile retry fix (v2) applied and verified (REPREP present)"
+          then
+            echo "::warning::fs ReadFile retry fix (v2) was not applied at this engine revision; continuing without the LEGO Marvel-specific workaround."
+          else
+            grep -q "REPREP" dm/host/hle_fs.c
+            echo "fs ReadFile retry fix (v2) applied and verified (REPREP present)"
+          fi
 
       - name: Record engine revision and runner tools
         shell: bash
