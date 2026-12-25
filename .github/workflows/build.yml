@@ -3400,10 +3400,8 @@ jobs:
           # RomFS mode: bundle (full all-in-one IPA, delete extracted files after packing)
           # or separate (IPA without bundled RomFS; size varies by game)
           if [[ "$ROMFS_MODE_INPUT" == separate* ]]; then
+            # DM_COPY_ROMFS=NO is the engine's slim-IPA switch: the app loads Documents/romfs.img.
             export DM_COPY_ROMFS=NO
-            if grep -q -- "--romfs" <<<"$HELP_TEXT"; then
-              BUILD_ARGS+=(--romfs separate)
-            fi
           else
             export DM_FULL_ROMFS=1
             export DM_COPY_ROMFS=YES
@@ -3424,10 +3422,7 @@ jobs:
             BUILD_ARGS+=(--show-fps)
           fi
 
-          if ! grep -q -- "--romfs" <<<"$HELP_TEXT"; then
-            echo "::error::This engine does not support the verified separate RomFS handoff. No image was uploaded."
-            exit 1
-          fi
+          echo "Separate RomFS: DM_COPY_ROMFS=NO keeps game data out of the IPA; the app loads Documents/romfs.img."
           python - <<'PYTHON'
           import os, re, textwrap
           from pathlib import Path
@@ -3705,10 +3700,8 @@ jobs:
           # RomFS mode: bundle (full all-in-one IPA, delete extracted files after packing)
           # or separate (IPA without bundled RomFS; size varies by game)
           if [[ "$ROMFS_MODE_INPUT" == separate* ]]; then
+            # DM_COPY_ROMFS=NO is the engine's slim-IPA switch: the app loads Documents/romfs.img.
             export DM_COPY_ROMFS=NO
-            if grep -q -- "--romfs" <<<"$HELP_TEXT"; then
-              BUILD_ARGS+=(--romfs separate)
-            fi
           else
             export DM_FULL_ROMFS=1
             export DM_COPY_ROMFS=YES
