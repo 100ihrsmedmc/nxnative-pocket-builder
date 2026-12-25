@@ -1,12 +1,13 @@
 name: NxNative - Keep build attempts in flight
 
-# The xcode-27 macOS pool cancels jobs that wait more than about 15 minutes, so a
-# single dispatch rarely reaches a runner. Keep DEPTH attempts queued so a runner
-# that frees up starts one of them, and stop once any run succeeds.
+# GitHub cancels a queued xcode-27 job after 15 minutes without a runner, and that
+# beta pool frees up irregularly. Keeping DEPTH attempts queued and refilling every
+# five minutes turns a rare event into a routine one; the job stands down as soon as
+# one attempt starts running or one run succeeds.
 
 on:
   schedule:
-    - cron: '*/15 * * * *'
+    - cron: '*/5 * * * *'
   workflow_dispatch:
 
 permissions:
@@ -22,26 +23,31 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Top up the dispatch queue
+      - name: Refill the dispatch queue
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
-          DEPTH: '4'
+          DEPTH: '6'
         run: |
           set -euo pipefail
-          runs=$(gh api "repos/$REPO/actions/workflows/build.yml/runs?per_page=20")
-          in_flight=$(jq '[.workflow_runs[] | select(.status == "queued" or .status == "in_progress" or .status == "requested" or .status == "waiting")] | length' <<<"$runs")
-          latest=$(jq -r '[.workflow_runs[] | select(.status == "completed")][0].conclusion // "none"' <<<"$runs")
-          echo "in flight: $in_flight; newest finished: $latest"
-          if [[ "$latest" == "success" ]]; then
-            echo "A build already succeeded; no further attempts needed."
+          runs=$(gh api "repos/$REPO/actions/workflows/build.yml/runs?per_page=30")
+          running=$(jq '[.workflow_runs[] | select(.status == "in_progress")] | length' <<<"$runs")
+          queued=$(jq '[.workflow_runs[] | select(.status == "queued" or .status == "requested" or .status == "waiting")] | length' <<<"$runs")
+          won=$(jq '[.workflow_runs[] | select(.conclusion == "success")] | length' <<<"$runs")
+          echo "running=$running queued=$queued successes=$won"
+          if (( won > 0 )); then
+            echo "A build already succeeded; standing down."
             exit 0
           fi
-          want=$(( DEPTH - in_flight ))
-          (( want > 0 )) || { echo "Queue already holds $in_flight attempt(s)."; exit 0; }
+          if (( running > 0 )); then
+            echo "A build is already running on a runner; not adding load."
+            exit 0
+          fi
+          want=$(( DEPTH - queued ))
+          (( want > 0 )) || { echo "Queue already holds $queued attempt(s)."; exit 0; }
           printf '%s' '{"ref":"main","inputs":{"device":"iPhone 15 Pro/Pro Max or newer - NX2Apple Patched (Default)","build_mode":"Build IPA (Default)","romfs_mode":"separate (IPA without bundled RomFS; size varies)","shader_cache":true,"game_url":"https://ts.buzzheavier.com/d/pawyhpjf6h2g?v=r1x8UZSOAIdkamwzbggAMHkfDdEIckOtg2Gar31Qe6rsekSNnDYJHH0sjM8BerUdWtSWNu7QbEXayk9r7wRYmy8UvL7klbYRnJy0Tmi2y-MbHWD0aXH6BbUhmsva_2_fI-yvsDwY3pXzlnM3uyJQfMnDJwQv3K1PA3cqCaB8OVX9oB8ylfT-4iBPD15Xt3mfO7KOI3MZzu7ojeHTH4D4YZVgcsMOQOR6J8jBTw","update_url":"","dlc_url":"","language":"en-US","show_fps":true,"profile_id":""}}' > /tmp/payload.json
           for i in $(seq 1 "$want"); do
             gh api -X POST "repos/$REPO/actions/workflows/build.yml/dispatches" --input /tmp/payload.json
-            echo "Dispatched attempt $i of $want."
-            sleep 5
+            echo "Dispatched $i of $want."
+            sleep 4
           done
