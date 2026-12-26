@@ -3394,8 +3394,9 @@ jobs:
               BUILD_ARGS+=(--gpu none)
             fi
           elif grep -q -- "--gpu" <<<"$HELP_TEXT"; then
-            # Pre-compile Metal 4 pipeline archive for A19 Pro (g18p) on iPhone 17 Pro builds
-            BUILD_ARGS+=(--gpu g18p)
+            # Build-time Metal 4 archives (metal-tt) cost hours on large titles and only
+            # match the GPU they were made for, so the app compiles pipelines on first start.
+            BUILD_ARGS+=(--gpu none)
           fi
 
           # RomFS mode: bundle (full all-in-one IPA, delete extracted files after packing)
@@ -3696,8 +3697,9 @@ jobs:
               BUILD_ARGS+=(--gpu none)
             fi
           elif grep -q -- "--gpu" <<<"$HELP_TEXT"; then
-            # Pre-compile Metal 4 pipeline archive for A19 Pro (g18p) on iPhone 17 Pro builds
-            BUILD_ARGS+=(--gpu g18p)
+            # Build-time Metal 4 archives (metal-tt) cost hours on large titles and only
+            # match the GPU they were made for, so the app compiles pipelines on first start.
+            BUILD_ARGS+=(--gpu none)
           fi
 
           # RomFS mode: bundle (full all-in-one IPA, delete extracted files after packing)
