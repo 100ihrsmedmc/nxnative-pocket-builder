@@ -1,9 +1,15 @@
 name: NxNative - Keep build attempts in flight
 
 # GitHub cancels a queued xcode-27 job after 15 minutes without a runner, and that
-# beta pool frees up irregularly. Keeping DEPTH attempts queued and refilling every
-# five minutes turns a rare event into a routine one; the job stands down as soon as
-# one attempt starts running or one run succeeds.
+# pool frees up irregularly. Keeping DEPTH attempts queued and refilling every five
+# minutes turns a rare event into a routine one; the job stands down as soon as one
+# attempt starts running or one run succeeds.
+#
+# The game link is read from the repository secret Game_URL (Settings -> Secrets and
+# variables -> Actions), so a fresh link can be pasted without editing this file.
+# Build.yml falls back to secrets.Game_URL when its game_url input is empty, so the
+# dispatch below deliberately leaves game_url blank. If Game_URL is empty the job
+# stands down instead of dispatching builds that would fail at the download step.
 
 on:
   schedule:
@@ -28,8 +34,13 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
           DEPTH: '6'
+          GAME_URL: ${{ secrets.Game_URL }}
         run: |
           set -euo pipefail
+          if [[ -z "${GAME_URL// /}" ]]; then
+            echo "Game_URL secret is empty; standing down so no build is dispatched without a working link."
+            exit 0
+          fi
           runs=$(gh api "repos/$REPO/actions/workflows/build.yml/runs?per_page=30")
           running=$(jq '[.workflow_runs[] | select(.status == "in_progress")] | length' <<<"$runs")
           queued=$(jq '[.workflow_runs[] | select(.status == "queued" or .status == "requested" or .status == "waiting")] | length' <<<"$runs")
@@ -45,7 +56,7 @@ jobs:
           fi
           want=$(( DEPTH - queued ))
           (( want > 0 )) || { echo "Queue already holds $queued attempt(s)."; exit 0; }
-          printf '%s' '{"ref":"main","inputs":{"device":"iPhone 15 Pro/Pro Max or newer - NX2Apple Patched (Default)","build_mode":"Build IPA (Default)","romfs_mode":"separate (IPA without bundled RomFS; size varies)","shader_cache":true,"game_url":"https://ts.buzzheavier.com/d/pawyhpjf6h2g?v=r1x8UZSOAIdkamwzbggAMHkfDdEIckOtg2Gar31Qe6rsekSNnDYJHH0sjM8BerUdWtSWNu7QbEXayk9r7wRYmy8UvL7klbYRnJy0Tmi2y-MbHWD0aXH6BbUhmsva_2_fI-yvsDwY3pXzlnM3uyJQfMnDJwQv3K1PA3cqCaB8OVX9oB8ylfT-4iBPD15Xt3mfO7KOI3MZzu7ojeHTH4D4YZVgcsMOQOR6J8jBTw","update_url":"","dlc_url":"","language":"en-US","show_fps":true,"profile_id":""}}' > /tmp/payload.json
+          printf '%s' '{"ref":"main","inputs":{"device":"iPhone 15 Pro/Pro Max or newer - NX2Apple Patched (Default)","build_mode":"Build IPA (Default)","romfs_mode":"separate (IPA without bundled RomFS; size varies)","shader_cache":true,"game_url":"","update_url":"","dlc_url":"","language":"en-US","show_fps":true,"profile_id":""}}' > /tmp/payload.json
           for i in $(seq 1 "$want"); do
             gh api -X POST "repos/$REPO/actions/workflows/build.yml/dispatches" --input /tmp/payload.json
             echo "Dispatched $i of $want."
