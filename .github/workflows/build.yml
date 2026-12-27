@@ -775,6 +775,32 @@ jobs:
               exit 1
             fi
 
+            # TransferSize links embed a JWT that expires about five minutes after
+            # it is minted, while an xcode-27 job can wait in the queue far longer.
+            # Mint a fresh link here, when the download actually starts, so a queued
+            # attempt never dies on an expired token. Accepts `tsid:<contentId>`
+            # (preferred: keeps the perishable token out of the repo secret) or any
+            # dl.transfersize.com direct link.
+            if [[ "$url" =~ ^tsid:([A-Za-z0-9]+)$ ]] || [[ "$url" =~ ^https?://dl\.transfersize\.com/([A-Za-z0-9]+)/ ]]; then
+              local ts_content_id="${BASH_REMATCH[1]}"
+              local ts_key
+              ts_key="$(curl -fsS -m 60 -X POST "https://dl.transfersize.com/v1/download-grants" \
+                -H "Content-Type: application/json" \
+                --data "{\"type\":\"file\",\"contentId\":\"${ts_content_id}\",\"filePassword\":\"\",\"preview\":\"0\",\"shareToken\":\"\",\"paymentAccessToken\":\"\"}" \
+                | python3 -c "import json,sys; print(json.load(sys.stdin).get('oneTimeKey',''))")" || true
+              if [[ -z "$ts_key" ]]; then
+                echo "::error::TransferSize did not issue a download key for content ${ts_content_id}."
+                exit 1
+              fi
+              url="https://dl.transfersize.com/${ts_content_id}/${ts_key}/file"
+              echo "Minted a fresh TransferSize download key."
+            fi
+
+            if [[ "$url" =~ transfersize\.com/download/ ]]; then
+              echo "::error::That is the TransferSize share page, not a file. Use tsid:<contentId> or a direct download link."
+              exit 1
+            fi
+
             mask_value "$url"
 
             parsed_items="$(python - "$url" <<'PY'
