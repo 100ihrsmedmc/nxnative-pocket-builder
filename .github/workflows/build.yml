@@ -3884,8 +3884,22 @@ jobs:
           ls -lh "$OUTPUT"
           echo "IPA_BUILD_SECONDS=$((SECONDS - IPA_BUILD_START))" >> "$GITHUB_ENV"
 
-      - name: Save partial shader compile cache
+      - name: Report shader cache size
         if: always() && inputs.build_mode != 'Survey Only (Fast 2-min compatibility check)' && inputs.shader_cache
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/GameFiles/${DETECTED_TITLE_ID}_build/shader"
+          if [[ -d "$dir" ]]; then
+            du -sh "$dir" || true
+            df -h / | tail -1
+          fi
+
+      - name: Save partial shader compile cache
+        # A successful build already stages this directory into the Actions cache;
+        # only a cut-short build needs the artifact.
+        if: always() && failure() && inputs.build_mode != 'Survey Only (Fast 2-min compatibility check)' && inputs.shader_cache
         continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
