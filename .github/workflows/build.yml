@@ -3666,7 +3666,9 @@ jobs:
           PYTHON
 
       - name: Restore partial shader compile cache
-        if: inputs.build_mode != 'Survey Only (Fast 2-min compatibility check)' && inputs.shader_cache
+        # An exact Actions cache hit already holds every compiled shader; only fall
+        # back to the partial artifact when that cache missed.
+        if: inputs.build_mode != 'Survey Only (Fast 2-min compatibility check)' && inputs.shader_cache && steps.shader_cache.outputs.cache-hit != 'true'
         continue-on-error: true
         shell: bash
         env:
@@ -3710,8 +3712,9 @@ jobs:
         id: ipa_build
         if: inputs.build_mode != 'Survey Only (Fast 2-min compatibility check)'
         # Stop before the six-hour job limit so the partial shader cache below is
-        # still saved; the next attempt resumes from it.
-        timeout-minutes: 300
+        # still saved; the next attempt resumes from it. A multi-GB artifact upload
+        # needs the remaining margin.
+        timeout-minutes: 270
         env:
           ROMFS_MODE_INPUT: ${{ inputs.romfs_mode }}
           LANG_INPUT: ${{ inputs.language }}
