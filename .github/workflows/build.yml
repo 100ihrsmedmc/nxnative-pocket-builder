@@ -3699,9 +3699,27 @@ jobs:
             exit 0
           fi
           curl -fsSL -H "Authorization: Bearer $GH_TOKEN" "$url" -o "$RUNNER_TEMP/shader-partial.zip"
-          mkdir -p "$SHADER_CACHE"
-          unzip -q -o "$RUNNER_TEMP/shader-partial.zip" -d "$SHADER_CACHE"
-          rm -f "$RUNNER_TEMP/shader-partial.zip"
+          # upload-artifact stores the directory contents relative to the least
+          # common ancestor, so the zip root may or may not carry a `shader/`
+          # entry; put either layout at $SHADER_CACHE/shader, where the build
+          # looks for it.
+          rm -rf "$RUNNER_TEMP/shader-restore" "$SHADER_CACHE/shader"
+          mkdir -p "$RUNNER_TEMP/shader-restore" "$SHADER_CACHE"
+          unzip -q -o "$RUNNER_TEMP/shader-partial.zip" -d "$RUNNER_TEMP/shader-restore"
+          if [[ -d "$RUNNER_TEMP/shader-restore/shader" ]]; then
+            mv "$RUNNER_TEMP/shader-restore/shader" "$SHADER_CACHE/shader"
+          else
+            mkdir -p "$SHADER_CACHE/shader"
+            shopt -s dotglob nullglob
+            mv "$RUNNER_TEMP/shader-restore"/* "$SHADER_CACHE/shader"/ 2>/dev/null || true
+            shopt -u dotglob nullglob
+          fi
+          rm -rf "$RUNNER_TEMP/shader-restore" "$RUNNER_TEMP/shader-partial.zip"
+          if [[ -z "$(ls -A "$SHADER_CACHE/shader")" ]]; then
+            echo "::warning::The partial shader cache artifact was empty; the build starts from no cache."
+            rmdir "$SHADER_CACHE/shader"
+            exit 0
+          fi
           echo "Restored the shader cache of an earlier attempt; finished shaders are reused."
           du -sh "$SHADER_CACHE" 2>/dev/null || true
 
