@@ -3665,6 +3665,23 @@ jobs:
                       print('::warning::GoFile cleanup could not be confirmed; any created folder may remain until its expiry.')
           PYTHON
 
+      - name: Free disk space before the shader build
+        if: inputs.build_mode != 'Survey Only (Fast 2-min compatibility check)' && startsWith(inputs.romfs_mode, 'separate')
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          # The RomFS image is already uploaded as an artifact and published to
+          # GoFile; the IPA is built without it (DM_COPY_ROMFS=NO), and shader
+          # compilation needs the space far more than a second copy does.
+          image="${ROMFS_IMAGE_PATH:-}"
+          if [[ -n "$image" && -f "$image" ]]; then
+            bytes=$(stat -f%z "$image" 2>/dev/null || echo 0)
+            rm -f -- "$image"
+            echo "Removed the staged RomFS image ($((bytes / 1000000000)) GB) before the shader build."
+          fi
+          df -h /
+
       - name: Build unsigned IPA
         id: ipa_build
         if: inputs.build_mode != 'Survey Only (Fast 2-min compatibility check)'
