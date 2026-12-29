@@ -3484,7 +3484,7 @@ jobs:
                   _handoff_root = work.resolve()
                   _handoff_image = game / 'RomFS.img'
                   _handoff_meta = _handoff_rt / 'nxnative-romfs-handoff.json'
-                  if (romfs_mode != 'separate' or work.is_symlink()
+                  if (not os.environ.get('ROMFS_MODE_INPUT', '').startswith('separate') or work.is_symlink()
                       or work.parent.resolve() != (_handoff_rt / 'GameFiles').resolve()
                       or not re.fullmatch(r'[A-Za-z0-9_-]+', g.id) or work.name != g.id + '_build'
                           or not re.fullmatch(r'[0-9A-F]{16}', f'{app:016X}')
@@ -3533,8 +3533,12 @@ jobs:
                   or not p.resolve().is_relative_to(root.resolve()) or p.stat().st_size != data['size']
                   or not re.fullmatch(r'[0-9a-f]{64}', data['sha256'])):
               raise SystemExit('Separate RomFS handoff record failed safety checks; nothing uploaded.')
+          # upload-artifact cannot hold a game image above 10 GB, so only offer the
+          # artifact when it fits; GoFile carries the large images.
+          fits = p.stat().st_size <= 9 * 1000 ** 3
           with open(os.environ['GITHUB_ENV'], 'a', encoding='utf-8') as f:
               f.write('ROMFS_IMAGE_PATH=' + str(p) + '\n')
+              f.write('ROMFS_ARTIFACT_OK=' + ('true' if fits else 'false') + '\n')
           with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as f:
               f.write('## Separate RomFS image\n')
               f.write(f'- Title: `{data["title"]}`; package version: `{data["package_version"]}`\n')
@@ -3544,7 +3548,7 @@ jobs:
 
       - name: Upload separate RomFS image
         id: romfs_artifact
-        if: inputs.build_mode != 'Survey Only (Fast 2-min compatibility check)' && startsWith(inputs.romfs_mode, 'separate')
+        if: inputs.build_mode != 'Survey Only (Fast 2-min compatibility check)' && startsWith(inputs.romfs_mode, 'separate') && env.ROMFS_ARTIFACT_OK == 'true'
         continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -3562,7 +3566,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          [[ -n "$ARTIFACT_URL" ]] || { echo "::error::RomFS artifact URL is missing."; exit 1; }
+          if [[ -z "$ARTIFACT_URL" ]]; then
+            echo "::warning::No RomFS artifact: the image is above the 10 GB upload ceiling, so GoFile carries it."
+            exit 0
+          fi
           echo "## RomFS artifact" >> "$GITHUB_STEP_SUMMARY"
           echo "- [Download the separate RomFS artifact]($ARTIFACT_URL) (GitHub ZIP; retained for 1 day; appropriate access required)." >> "$GITHUB_STEP_SUMMARY"
           echo '- Extract the ZIP and rename RomFS.img to romfs.img; copy it into this game’s Documents folder after installing the matching IPA.' >> "$GITHUB_STEP_SUMMARY"
@@ -3723,21 +3730,13 @@ jobs:
           echo "Restored the shader cache of an earlier attempt; finished shaders are reused."
           du -sh "$SHADER_CACHE" 2>/dev/null || true
 
-      - name: Free disk space before the shader build
+      - name: Report disk space before the shader build
         if: inputs.build_mode != 'Survey Only (Fast 2-min compatibility check)' && startsWith(inputs.romfs_mode, 'separate')
         continue-on-error: true
         shell: bash
         run: |
           set -euo pipefail
-          # The RomFS image is already uploaded as an artifact and published to
-          # GoFile; the IPA is built without it (DM_COPY_ROMFS=NO), and shader
-          # compilation needs the space far more than a second copy does.
-          image="${ROMFS_IMAGE_PATH:-}"
-          if [[ -n "$image" && -f "$image" ]]; then
-            bytes=$(stat -f%z "$image" 2>/dev/null || echo 0)
-            rm -f -- "$image"
-            echo "Removed the staged RomFS image ($((bytes / 1000000000)) GB) before the shader build."
-          fi
+          # The image stays: the shader stage reads the game's PAK files out of it.
           df -h /
 
       - name: Build unsigned IPA
