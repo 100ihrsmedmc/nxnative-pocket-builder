@@ -72,12 +72,6 @@ on:
           - Skip publishing (reuse the published link)
         default: Upload to GoFile (default)
 
-concurrency:
-  # A second dispatch waits for the running build instead of racing the same shader
-  # cache key and doubling runner minutes.
-  group: nxnative-${{ inputs.device }}-${{ inputs.romfs_mode }}
-  cancel-in-progress: false
-
 permissions:
   contents: read
   # Reading the partial shader-cache artifact through the REST API needs this;
