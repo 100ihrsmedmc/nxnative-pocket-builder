@@ -3810,8 +3810,10 @@ jobs:
             echo "Restoring exact-match cached iOS shaders for $DETECTED_TITLE_ID..."
             mkdir -p "$BUILD_DIR/shader"
             # Merge into the folder the engine reads: copying the directory itself nests
-            # it as shader/shader once the target exists.
-            cp -a "$SHADER_CACHE/shader/." "$BUILD_DIR/shader/"
+            # it as shader/shader once the target exists. -c clones on APFS, so a multi-GB
+            # library costs no extra space.
+            cp -cR "$SHADER_CACHE/shader/." "$BUILD_DIR/shader/" 2>/dev/null \
+              || cp -a "$SHADER_CACHE/shader/." "$BUILD_DIR/shader/"
           fi
 
           HELP_TEXT="$(python scripts/build_ipa_from_nsp.py --help 2>&1 || true)"
@@ -3931,7 +3933,7 @@ jobs:
             rm -rf "$SHADER_CACHE"
             mkdir -p "$SHADER_CACHE/shader"
             python - "$BUILD_DIR/shader" "$SHADER_CACHE/shader" <<'PYTHON'
-          import shutil, sys
+          import os, shutil, sys
           from pathlib import Path
           src, dst = map(Path, sys.argv[1:])
           blocked = {'prod.keys', 'keys.txt', 'env.txt'}
@@ -3943,7 +3945,10 @@ jobs:
                   for child in src.iterdir(): copy(child, dst / child.name)
               elif src.is_file():
                   dst.parent.mkdir(parents=True, exist_ok=True)
-                  shutil.copy2(src, dst)
+                  try:
+                      os.link(src, dst)   # same volume: no second copy of a multi-GB library
+                  except OSError:
+                      shutil.copy2(src, dst)
           for name in ('ios', 'cache', 'pso_pairs.tsv'):
               copy(src / name, dst / name)
           PYTHON
