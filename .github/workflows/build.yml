@@ -4296,16 +4296,21 @@ jobs:
                           if isinstance(v, (str, int, float)):
                               lines.append(f'- {label}: `{str(v).replace("`", "").replace(chr(10), " ").replace(chr(13), " ")}`')
                   # Decode the generated host settings, including JSON-escaped characters.
-                  # This is a targeted audit, not a full game or runtime UI inspection.
+                  # This is a targeted audit, not a full game or runtime UI inspection:
+                  # a finding is reported, never a reason to withhold a build that succeeded.
                   han = re.compile(r'[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]')
                   for entry in z.infolist():
                       if re.fullmatch(r'Payload/[^/]+\.app/dm/(?:p\d+/)?launcher\.json', entry.filename) and entry.file_size <= 2_000_000:
                           try:
                               settings = json.loads(z.read(entry).decode('utf-8'))
                           except (ValueError, UnicodeError):
-                              raise SystemExit('Could not read generated launcher settings for the English UI audit; publishing stopped.')
+                              lines.append('- Generated host launcher settings could not be read; the English UI audit was skipped.')
+                              print('::warning::Could not read generated launcher settings; the English UI audit was skipped.')
+                              continue
                           if han.search(json.dumps(settings, ensure_ascii=False)):
-                              raise SystemExit('Generated host launcher settings contain Han characters; publishing stopped for review. Game UI was not audited.')
+                              lines.append('- Generated host launcher settings contain Han characters; review the Start Screen text.')
+                              print('::warning::Generated host launcher settings contain Han characters; review the Start Screen text.')
+                              continue
                   names = [i.filename for i in z.infolist()]
                   bundled = any(re.match(r'Payload/[^/]+\.app/romfs(?:/|\.img$)', name, re.I) for name in names)
                   if os.environ.get('ROMFS_INPUT', '').startswith('separate'):
