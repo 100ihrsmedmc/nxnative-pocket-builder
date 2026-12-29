@@ -3665,6 +3665,7 @@ jobs:
               except Exception:
                   print('::warning::Could not refresh GoFile expiry after upload; the earlier confirmed expiry still applies.')
               published = True
+              (Path(os.environ['RUNNER_TEMP']) / 'nxnative-romfs-published').write_text(url, encoding='utf-8')
               when = time.strftime('%Y-%m-%d %H:%M UTC', time.gmtime(expiry))
               print('GoFile RomFS download page:', url)
               with summary.open('a', encoding='utf-8') as f:
@@ -3863,9 +3864,11 @@ jobs:
           # step; when that step was refused, rebuild from the pristine script so a
           # half-installed hook can never block the slim IPA.
           build_ipa() {
+            rm -f -- "$OUTPUT"
             python scripts/build_ipa_from_nsp.py "${BUILD_ARGS[@]}"
           }
           if [[ "$ROMFS_MODE_INPUT" == separate* && -f "$RUNNER_TEMP/nxnative-romfs-handoff.json" ]]; then
+            rm -f -- "$OUTPUT"
             NX_ROMFS_PHASE=resume python scripts/build_ipa_from_nsp.py "${BUILD_ARGS[@]}" || {
               echo "::warning::Resume against the staged RomFS failed; rebuilding from the pristine engine script."
               git checkout -- scripts/build_ipa_from_nsp.py
@@ -4420,6 +4423,20 @@ jobs:
             echo "::warning::IPA artifact upload failed. Check its step log."
             echo "IPA artifact upload failed; check the upload step log." >> "$GITHUB_STEP_SUMMARY"
           fi
+
+      - name: Fail a separate build that published no RomFS
+        # The IPA is still uploaded above; this only stops the run from looking
+        # successful when the game data it needs never reached the user.
+        if: startsWith(inputs.romfs_mode, 'separate') && inputs.build_mode != 'Survey Only (Fast 2-min compatibility check)'
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "${ROMFS_ARTIFACT_OK:-false}" == "true" || -f "$RUNNER_TEMP/nxnative-romfs-published" ]]; then
+            echo "RomFS published with this build."
+            exit 0
+          fi
+          echo "::error::Separate mode was requested but no RomFS was published, so the IPA cannot start the game."
+          exit 1
 
       - name: Prepare redacted build logs
         if: always()
