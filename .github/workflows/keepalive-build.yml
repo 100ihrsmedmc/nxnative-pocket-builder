@@ -14,6 +14,11 @@ name: NxNative - Keep build attempts in flight
 on:
   schedule:
     - cron: '*/5 * * * *'
+  # The five-minute cron is throttled on a quiet repository (the queue sat empty
+  # from 01:30 to 04:00), so a finished build wakes this workflow directly.
+  workflow_run:
+    workflows: ["NxNative - Generic IPA Builder"]
+    types: [completed]
   workflow_dispatch:
 
 permissions:
