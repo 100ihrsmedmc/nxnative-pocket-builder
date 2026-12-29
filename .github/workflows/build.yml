@@ -72,6 +72,12 @@ on:
           - Skip publishing (reuse the published link)
         default: Upload to GoFile (default)
 
+concurrency:
+  # A second dispatch waits for the running build instead of racing the same shader
+  # cache key and doubling runner minutes.
+  group: nxnative-${{ inputs.device }}-${{ inputs.romfs_mode }}
+  cancel-in-progress: false
+
 permissions:
   contents: read
   # Reading the partial shader-cache artifact through the REST API needs this;
@@ -3719,7 +3725,7 @@ jobs:
           while IFS= read -r f; do
             rm -f -- "$f"
             echo "Removed $(basename "$f")"
-          done < <(find "$GAME_DIR" -maxdepth 1 -type f -size +1G)
+          done < <(find "$GAME_DIR" -path "$BUILD_DIR" -prune -o -type f -size +1G -print)
           after=$(df -k "$RUNNER_TEMP" | awk 'NR==2 {print $4}')
           echo "Free space on the runner volume: $((before / 1024)) MB -> $((after / 1024)) MB"
           df -h /
@@ -3768,14 +3774,20 @@ jobs:
           echo "Restored the shader cache of an earlier attempt; finished shaders are reused."
           du -sh "$SHADER_CACHE" 2>/dev/null || true
 
-      - name: Report disk space before the shader build
+      - name: Check disk space before the shader build
         if: inputs.build_mode != 'Survey Only (Fast 2-min compatibility check)' && startsWith(inputs.romfs_mode, 'separate')
-        continue-on-error: true
         shell: bash
         run: |
           set -euo pipefail
           # The image stays: the shader stage reads the game's PAK files out of it.
           df -h /
+          free_mb=$(df -m "$RUNNER_TEMP" | awk 'NR==2 {print $4}')
+          if (( free_mb < 8000 )); then
+            echo "::error::Only ${free_mb} MB free before the shader build, which needs about 8 GB; stopping now instead of hours into the compile."
+            exit 1
+          elif (( free_mb < 15000 )); then
+            echo "::warning::Only ${free_mb} MB free before the shader build; a large title may run out."
+          fi
 
       - name: Build unsigned IPA
         id: ipa_build
@@ -3802,17 +3814,25 @@ jobs:
 
           if [[ "$CACHE_INPUT" == "true" && -d "$SHADER_CACHE/shader" ]]; then
             echo "Restoring exact-match cached iOS shaders for $DETECTED_TITLE_ID..."
-            mkdir -p "$BUILD_DIR"
-            cp -a "$SHADER_CACHE/shader" "$BUILD_DIR/shader"
+            mkdir -p "$BUILD_DIR/shader"
+            # Merge into the folder the engine reads: copying the directory itself nests
+            # it as shader/shader once the target exists.
+            cp -a "$SHADER_CACHE/shader/." "$BUILD_DIR/shader/"
           fi
 
           HELP_TEXT="$(python scripts/build_ipa_from_nsp.py --help 2>&1 || true)"
 
           GAME_INPUT="$GAME_DIR"
-          if [[ "$ROMFS_MODE_INPUT" == separate* && -d "$BUILD_DIR/extract" ]]; then
-            # The build folder is an input of its own; its parent, with no package beside
-            # the extraction, would be read as "no input" and the run would ask for keys.
-            GAME_INPUT="$BUILD_DIR"
+          if [[ "$ROMFS_MODE_INPUT" == separate* ]]; then
+            # The build folder is an input of its own (no package, no prod.keys); its
+            # parent, with the package freed, reads as "no input". Take it only when the
+            # extraction holds what the engine requires, so a partial one still fails loudly.
+            for v in "$BUILD_DIR"/extract/v*/; do
+              if [[ -f "${v}ExeFS/main" && -f "${v}ExeFS/main.npdm" && -s "${v}RomFS.img" ]]; then
+                GAME_INPUT="$BUILD_DIR"
+                break
+              fi
+            done
           fi
           BUILD_ARGS=("$GAME_INPUT" -o "$OUTPUT")
           # Use upstream stage/count output, not a custom parser or synthetic percentage.
@@ -3881,8 +3901,11 @@ jobs:
           restore_engine_script() {
             if git ls-files --error-unmatch scripts/build_ipa_from_nsp.py >/dev/null 2>&1; then
               git checkout -- scripts/build_ipa_from_nsp.py
-            else
+            elif [[ -f "$RUNNER_TEMP/build_ipa_from_nsp.pristine.py" ]]; then
               cp -f "$RUNNER_TEMP/build_ipa_from_nsp.pristine.py" scripts/build_ipa_from_nsp.py
+            else
+              echo "::error::No pristine engine script is available to undo the injected hook."
+              return 1
             fi
           }
           build_ipa() {
@@ -4245,6 +4268,7 @@ jobs:
         if: success() && inputs.build_mode != 'Survey Only (Fast 2-min compatibility check)'
         env:
           ROMFS_INPUT: ${{ inputs.romfs_mode }}
+          ROMFS_PUBLISH_INPUT: ${{ inputs.romfs_publish }}
         shell: bash
         run: |
           set -euo pipefail
@@ -4298,7 +4322,10 @@ jobs:
           except (zipfile.BadZipFile, OSError, ValueError, plistlib.InvalidFileException) as e:
               raise SystemExit(f'Could not inspect IPA metadata ({type(e).__name__}); publishing stopped. Check the build logs.')
           if os.environ.get('ROMFS_INPUT', '').startswith('separate'):
-              lines += ['- Separate mode: download the RomFS artifact from this run, extract it, and rename the image to `romfs.img`.', '- Place it in this game app’s Documents folder; the location depends on your sideloader. The image contains game data.']
+              if os.environ.get('ROMFS_PUBLISH_INPUT', '') == 'Skip publishing (reuse the published link)':
+                  lines += ['- Separate mode: this run reused the RomFS image an earlier run published; keep that download with this IPA.', '- Rename the image to `romfs.img` and place it in this game app’s Documents folder. The image alone is not an app.']
+              else:
+                  lines += ['- Separate mode: download the RomFS artifact from this run, extract it, and rename the image to `romfs.img`.', '- Place it in this game app’s Documents folder; the location depends on your sideloader. The image contains game data.']
           else:
               lines.append('- Bundle mode was requested; check build logs if the selected engine uses different packaging rules.')
           lines.append('')
