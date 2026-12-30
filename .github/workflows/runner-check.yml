@@ -1,0 +1,27 @@
+name: Runner check
+
+# Which hosted runners still take jobs: the larger xcode-27 runner or only the
+# standard macOS image. Two jobs, one label each, so the answer is which one ran.
+on:
+  workflow_dispatch:
+
+jobs:
+  standard:
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - name: Report the standard runner
+        shell: bash
+        run: |
+          echo "standard runner acquired: $(uname -m), $(sysctl -n hw.ncpu) cores"
+          xcodebuild -version || true
+
+  larger:
+    runs-on: xcode-27
+    timeout-minutes: 10
+    steps:
+      - name: Report the larger runner
+        shell: bash
+        run: |
+          echo "larger runner acquired: $(uname -m), $(sysctl -n hw.ncpu) cores"
+          xcodebuild -version || true
