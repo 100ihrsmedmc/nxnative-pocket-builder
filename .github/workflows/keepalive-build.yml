@@ -3,7 +3,9 @@ name: NxNative - Keep build attempts in flight
 # GitHub cancels a queued xcode-27 job after 15 minutes without a runner, and that
 # pool frees up irregularly. Keeping DEPTH attempts queued and refilling every five
 # minutes turns a rare event into a routine one; the job stands down as soon as one
-# attempt starts running or one run succeeds.
+# attempt starts running or one run succeeds. DEPTH stays small because an attempt
+# now holds a runner for up to six hours: six queued attempts would start together
+# the moment the pool frees and burn the macOS runner quota on identical work.
 #
 # The game link is read from the repository secret Game_URL (Settings -> Secrets and
 # variables -> Actions), so a fresh link can be pasted without editing this file.
@@ -38,7 +40,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
-          DEPTH: '6'
+          DEPTH: '2'
           GAME_URL: ${{ secrets.Game_URL }}
         run: |
           set -euo pipefail
