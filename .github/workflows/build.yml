@@ -3767,6 +3767,11 @@ jobs:
           fi
           echo "Restored the shader cache of an earlier attempt; finished shaders are reused."
           du -sh "$SHADER_CACHE" 2>/dev/null || true
+          ls "$SHADER_CACHE/shader" 2>/dev/null | head -20 || true
+          for db in "$SHADER_CACHE"/shader/cache/cas-*.db; do
+            [[ -f "$db" ]] || continue
+            echo "restored $(basename "$db"): $(du -h "$db" | cut -f1), $(sqlite3 "$db" 'SELECT count(*) FROM entry;' 2>/dev/null || echo '?') store rows"
+          done
 
       - name: Check disk space before the shader build
         if: inputs.build_mode != 'Survey Only (Fast 2-min compatibility check)' && startsWith(inputs.romfs_mode, 'separate')
@@ -3788,8 +3793,8 @@ jobs:
         if: inputs.build_mode != 'Survey Only (Fast 2-min compatibility check)'
         # Stop before the six-hour job limit so the partial shader cache below is
         # still saved; the next attempt resumes from it. A multi-GB artifact upload
-        # needs the remaining margin.
-        timeout-minutes: 270
+        # needs the remaining margin: 350 leaves ten minutes of the 360 the job gets.
+        timeout-minutes: 350
         env:
           ROMFS_MODE_INPUT: ${{ inputs.romfs_mode }}
           LANG_INPUT: ${{ inputs.language }}
@@ -3805,6 +3810,11 @@ jobs:
           OUTPUT="$RUNNER_TEMP/$IPA_FILENAME"
           BUILD_DIR="$GAME_DIR/${DETECTED_TITLE_ID}_build"
           SHADER_CACHE="$RUNNER_TEMP/nxnative-shader-cache"
+          # dmsh_build.py compiles with eight workers unless J says otherwise; a title
+          # with tens of thousands of shaders (RE Engine: 74,566) takes hours, so give
+          # the compile every core the runner has instead of a fixed eight.
+          export J="${J:-$(sysctl -n hw.ncpu 2>/dev/null || echo 8)}"
+          echo "Shader compile workers (J): $J on $(sysctl -n hw.ncpu 2>/dev/null || echo '?') cores"
 
           if [[ "$CACHE_INPUT" == "true" && -d "$SHADER_CACHE/shader" ]]; then
             echo "Restoring exact-match cached iOS shaders for $DETECTED_TITLE_ID..."
@@ -3968,6 +3978,17 @@ jobs:
           if [[ -d "$dir" ]]; then
             du -sh "$dir" || true
             df -h / | tail -1
+            # Why a later attempt reuses nothing: the compiled shaders live in the
+            # per-chain SQLite store shader/cache/cas-<chain>.db, so its size and row
+            # count say whether the compile wrote entries at all.
+            echo "--- shader cache layout ---"
+            ls -la "$dir" | head -20 || true
+            for db in "$dir"/cache/cas-*.db; do
+              [[ -f "$db" ]] || continue
+              echo "$(basename "$db"): $(du -h "$db" | cut -f1)"
+              sqlite3 "$db" 'SELECT count(*) FROM entry;' 2>/dev/null | sed 's/^/  store rows: /' || echo "  (sqlite3 could not read it)"
+            done
+            find "$dir" -name '*_b.metallib' | wc -l | sed 's/^/  metallibs on disk: /' || true
           fi
 
       - name: Save partial shader compile cache
