@@ -3814,7 +3814,11 @@ jobs:
           # with tens of thousands of shaders (RE Engine: 74,566) takes hours, so give
           # the compile every core the runner has instead of a fixed eight.
           export J="${J:-$(sysctl -n hw.ncpu 2>/dev/null || echo 8)}"
-          echo "Shader compile workers (J): $J on $(sysctl -n hw.ncpu 2>/dev/null || echo '?') cores"
+          # DMSH_PROCS finishes shaders in that many processes instead of one
+          # process's threads: the finishing step packs bytes in Python, which the
+          # GIL serialises, so eight threads leave most cores idle.
+          export DMSH_PROCS="${DMSH_PROCS:-$J}"
+          echo "Shader compile workers: J=$J, DMSH_PROCS=$DMSH_PROCS on $(sysctl -n hw.ncpu 2>/dev/null || echo '?') cores"
 
           if [[ "$CACHE_INPUT" == "true" && -d "$SHADER_CACHE/shader" ]]; then
             echo "Restoring exact-match cached iOS shaders for $DETECTED_TITLE_ID..."
