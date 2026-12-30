@@ -1,0 +1,49 @@
+name: Runner watch
+
+# The xcode-27 pool has been refusing jobs since 30 December: a job waits 15
+# minutes with no runner assigned and is cancelled. A queued job that never gets
+# a runner costs nothing, so this asks every half hour whether the pool is back,
+# and the moment it is, starts the build that the queue could not hold.
+# Disable this workflow to stop the attempts.
+on:
+  schedule:
+    - cron: '*/30 * * * *'
+  workflow_dispatch:
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  watch:
+    runs-on: xcode-27
+    timeout-minutes: 15
+    steps:
+      - name: Report the runner that took this job
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "cores: $(sysctl -n hw.ncpu)"
+          echo "memory: $(( $(sysctl -n hw.memsize) / 1073741824 )) GB"
+          echo "arch: $(uname -m)"
+          xcodebuild -version || true
+          df -h / | tail -1
+
+      - name: Start a build if none is in flight
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          active=$(gh api "repos/$REPO/actions/runs?per_page=50" \
+            --jq '[.workflow_runs[] | select(.name == "NxNative - Generic IPA Builder") | select(.status == "in_progress" or .status == "queued")] | length')
+          if (( active > 0 )); then
+            echo "$active build(s) already in flight; standing down."
+            exit 0
+          fi
+          cat > /tmp/payload.json <<'JSON'
+          {"ref":"main","inputs":{"device":"iPhone 15 Pro/Pro Max or newer - NX2Apple Patched (Default)","build_mode":"Build IPA (Default)","romfs_mode":"separate (IPA without bundled RomFS; size varies)","romfs_publish":"Skip publishing (reuse the published link)","shader_cache":true,"game_url":"","update_url":"","dlc_url":"","language":"en-US","show_fps":true,"profile_id":""}}
+          JSON
+          gh api -X POST "repos/$REPO/actions/workflows/build.yml/dispatches" --input /tmp/payload.json
+          echo "A runner took this job: dispatched the build."
