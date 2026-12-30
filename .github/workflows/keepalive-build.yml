@@ -61,7 +61,9 @@ jobs:
           fi
           want=$(( DEPTH - queued ))
           (( want > 0 )) || { echo "Queue already holds $queued attempt(s)."; exit 0; }
-          printf '%s' '{"ref":"main","inputs":{"device":"iPhone 15 Pro/Pro Max or newer - NX2Apple Patched (Default)","build_mode":"Build IPA (Default)","romfs_mode":"separate (IPA without bundled RomFS; size varies)","shader_cache":true,"game_url":"","update_url":"","dlc_url":"","language":"en-US","show_fps":true,"profile_id":""}}' > /tmp/payload.json
+          # The RomFS image is 28 GB and a publish takes 23 minutes of every attempt;
+          # an attempt that only resumes the shader compile reuses the published link.
+          printf '%s' '{"ref":"main","inputs":{"device":"iPhone 15 Pro/Pro Max or newer - NX2Apple Patched (Default)","build_mode":"Build IPA (Default)","romfs_mode":"separate (IPA without bundled RomFS; size varies)","romfs_publish":"Skip publishing (reuse the published link)","shader_cache":true,"game_url":"","update_url":"","dlc_url":"","language":"en-US","show_fps":true,"profile_id":""}}' > /tmp/payload.json
           for i in $(seq 1 "$want"); do
             gh api -X POST "repos/$REPO/actions/workflows/build.yml/dispatches" --input /tmp/payload.json
             echo "Dispatched $i of $want."
